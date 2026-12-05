@@ -196,23 +196,53 @@
     let activeMonth = null;
     let catChartInstance = null;
     let trendChartInstance = null;
+    let jsonpSeq = 0;
 
     function callApi(payload) {
-      const params = new URLSearchParams();
-      Object.keys(payload).forEach(function(key) {
-        if (payload[key] !== null && payload[key] !== undefined) {
-          params.append(key, String(payload[key]));
-        }
-      });
-      return fetch(API_URL + '?' + params.toString())
-        .then(function(res) {
-          if (!res.ok) throw new Error('네트워크 응답 오류');
-          return res.json();
-        })
-        .then(function(data) {
-          if (data && data.error) throw new Error(data.error);
-          return data;
+      return new Promise(function(resolve, reject) {
+        const cbName = '__budgetCb_' + (++jsonpSeq) + '_' + Date.now();
+        const scriptEl = document.createElement('script');
+        const params = new URLSearchParams();
+
+        params.append('callback', cbName);
+        Object.keys(payload).forEach(function(key) {
+          if (payload[key] !== null && payload[key] !== undefined) {
+            params.append(key, String(payload[key]));
+          }
         });
+
+        const timer = setTimeout(function() {
+          cleanup();
+          reject(new Error('응답 시간 초과'));
+        }, 15000);
+
+        function cleanup() {
+          clearTimeout(timer);
+          if (window[cbName]) {
+            try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+          }
+          if (scriptEl && scriptEl.parentNode) {
+            scriptEl.parentNode.removeChild(scriptEl);
+          }
+        }
+
+        window[cbName] = function(data) {
+          cleanup();
+          if (data && data.error) {
+            reject(new Error(data.error));
+          } else {
+            resolve(data);
+          }
+        };
+
+        scriptEl.onerror = function() {
+          cleanup();
+          reject(new Error('스크립트 로드 실패'));
+        };
+
+        scriptEl.src = API_URL + '?' + params.toString();
+        document.body.appendChild(scriptEl);
+      });
     }
 
     function getRawAmount() {
